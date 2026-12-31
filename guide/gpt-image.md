@@ -20,23 +20,26 @@ Code80 除了中转 Claude、Codex、Gemini、Grok 这些编程模型，也中�
 
 - 已有 Code80 账号
 - 账号里有可用额度
-- 已创建 **OpenAI 分组** 的 API Key（生图走的是 OpenAI 接口）
+- 已创建包含 **「多模态 | 图像 / 视频」分组** 的 API Key（已有文本 Key 也可直接编辑勾选该分组，并开启「关联包月订阅」以优先抵扣包月额度）
 - 已复制好自己的 Key
 
 如果还没有 API Key，可以先看：[API Key 管理](./api-keys)
 
 ## 模型说明
 
-目前有两个生图模型，调用路径不一样：
+全系 `gpt-image-*` 生图模型**统一走标准 OpenAI Images API**（`POST /v1/images/generations` 文生图、`POST /v1/images/edits` 图生图），请求体必填字段为 **`prompt`**（不是 `input`）：
 
-| 模型 | 调用方式 | 鉴权要求 |
-|------|----------|----------|
-| `gpt-image-1` | 标准 `/v1/images/generations` 接口 | Code80 API Key 即可 |
-| `gpt-image-2` | 走 Responses API `/v1/responses` | Code80 API Key 即可 |
+| 模型 | 调用方式 | 说明 |
+|------|----------|------|
+| `gpt-image-1` / `gpt-image-1.5` | `POST /v1/images/generations` | 标准生图模型，日常配图够用 |
+| `gpt-image-2` | `POST /v1/images/generations` | 中文文字渲染与插画质量更强 |
+| `gpt-image-2.5-flare` / `gpt-image-2.5-sunburst` | `POST /v1/images/generations` | 2.5 系列生图模型 |
+| `gpt-image-2.6-flare` / `gpt-image-2.6-sunburst` | `POST /v1/images/generations` | 2.6 系列生图模型 |
 
-`gpt-image-1` 用 API Key 就能直接调，是大多数人的首选。`gpt-image-2` 在中文文字渲染、插画质量上更强，但它不走传统的生图接口，必须通过 Responses API 调用。
-
-如果你的目标只是"能用 API 出图"，先从 `gpt-image-1` 开始最省事。下面的 curl 和 Python 示例都以 `gpt-image-1` 为例，`gpt-image-2` 的差异单独放在文末说明。
+::: warning 重要提示
+- **不要**用 `gpt-image-*` 直接作为顶层 `model` 去调用 `/v1/responses` 或 `/v1/chat/completions`（纯生图模型不支持文本对话端点）。
+- **不要**把 `/v1/responses` 的 `"input"` 字段带到 `/v1/images/generations`——标准生图接口的提示词字段名是 **`"prompt"`**。
+:::
 
 ## Base URL
 
@@ -59,7 +62,7 @@ curl -s https://code.ai80.vip/v1/images/generations \
   -H "Authorization: Bearer 你的API-Key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-image-1",
+    "model": "gpt-image-2",
     "prompt": "A cinematic illustration of a programmer working late at night, multiple monitors, warm desk lamp, city lights through window, deep navy and amber tones",
     "n": 1,
     "size": "1536x1024",
@@ -96,7 +99,7 @@ client = OpenAI(
 )
 
 response = client.images.generate(
-    model="gpt-image-1",
+    model="gpt-image-2",
     prompt="A dramatic split-screen editorial illustration. Left: glowing purple terminal. Right: bold green terminal. Beams colliding center. Dark cyberpunk style.",
     n=1,
     size="1536x1024",
@@ -122,35 +125,29 @@ print("生成完成")
 
 Prompt 建议用英文描述。生成中文文字的能力还不够稳定，如果图里不需要出现文字，用英文描述的效果更可控。
 
-### 关于 gpt-image-2
+### 如果客户端必须走 Responses API 生图
 
-`gpt-image-2` 不走 `/v1/images/generations` 接口，而是通过 **Responses API** 调用，同样只需要 Code80 API Key。
-
-调用示例：
+如果你希望通过 `POST /v1/responses` 在对话中触发出图，**`model` 必须填常规文本对话模型**（如 `gpt-6.3-astra`、`gpt-6.1-terra`），并在 `tools` 中声明 `{"type": "image_generation"}`——**切勿将 `model` 填为 `gpt-image-*`**：
 
 ```bash
 curl -s https://code.ai80.vip/v1/responses \
   -H "Authorization: Bearer 你的API-Key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-image-2",
+    "model": "gpt-6.3-astra",
     "input": "A cinematic illustration of a programmer working late at night",
     "tools": [{"type": "image_generation"}]
   }' | python3 -c "
 import sys, json, base64
 data = json.load(sys.stdin)
-img = base64.b64decode(data['output'][0]['result'])
+img_item = next(o for o in data['output'] if o.get('type') == 'image_generation_call')
+img = base64.b64decode(img_item['result'])
 open('output.png', 'wb').write(img)
 print('保存成功：output.png')
 "
 ```
 
-返回结构和 `gpt-image-1` 不同，图片 base64 在 `output[0].result` 字段里。
-
-两个模型的对比：
-
-- `gpt-image-1`：标准生图接口，接入简单，日常配图够用
-- `gpt-image-2`：Responses API，中文文字渲染和插画质量更好，配置稍复杂
+该形态下图片 base64 位于 `output` 中 `type == "image_generation_call"` 条目的 `result` 字段。如果只需纯出图，仍强烈推荐直接使用上面的 `POST /v1/images/generations`。
 
 ### 常见问题
 
@@ -159,7 +156,7 @@ print('保存成功：output.png')
 通常优先检查：
 
 - API Key 填错了，或已失效
-- Key 不是 **OpenAI 分组**（生图必须走 OpenAI 接口）
+- Key 没有勾选 **「多模态 | 图像 / 视频」分组**（常规文本主分组默认关闭生图权限）
 - `base_url` 漏了 `/v1`，写成了根地址
 
 我实际验证过 Code80：
@@ -199,5 +196,5 @@ Agent 会自动调用 Code80 的 `gpt-image-2` 模型，把图片保存到本地
 
 Skill 功能：
 - 自动读取 `CODE80_API_KEY` 环境变量，或询问你提供 Key
-- 调用 `gpt-image-2` Responses API 生图
+- 调用 `gpt-image-2` 标准 Images API（`/v1/images/generations`）生图
 - 结果保存为 `image_<时间戳>.png`

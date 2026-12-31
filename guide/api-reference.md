@@ -246,7 +246,7 @@ print("总 token:", resp.usage.total_tokens)
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|:----:|------|
-| `model` | string | 是 | 固定 `gpt-image-2` |
+| `model` | string | 是 | `gpt-image-2`、`gpt-image-2.5-flare`、`gpt-image-2.5-sunburst`、`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst` 等 |
 | `prompt` | string | 是 | 图像描述，建议英文，文字渲染更稳定 |
 | `n` | integer | 否 | 生成数量，默认 `1` |
 | `size` | string | 否 | `1024x1024`（方）/ `1536x1024`（横）/ `1024x1536`（竖） |
@@ -338,20 +338,21 @@ print("done")
 
 ### 通过 Responses API 调用
 
-`gpt-image-2` 也可作为 Responses API 的图像生成工具使用：
+如需在 Responses API 中触发图像生成工具，**`model` 须使用常规文本对话模型**（如 `gpt-6.3-astra`、`gpt-6.1-terra`），再通过 `tools: [{"type": "image_generation"}]` 触发出图；**不要**直接把 `gpt-image-*` 作为 `/v1/responses` 的顶层 `model`：
 
 ```bash
 curl -s https://code.ai80.vip/v1/responses \
   -H "Authorization: Bearer <YOUR_API_KEY>" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "gpt-image-2",
+    "model": "gpt-6.3-astra",
     "input": "A cinematic illustration of a programmer working late at night",
     "tools": [{"type": "image_generation"}]
   }' | python3 -c "
 import sys, json, base64
 data = json.load(sys.stdin)
-open('output.png','wb').write(base64.b64decode(data['output'][0]['result']))
+img_item = next(o for o in data['output'] if o.get('type') == 'image_generation_call')
+open('output.png','wb').write(base64.b64decode(img_item['result']))
 print('saved: output.png')
 "
 ```
